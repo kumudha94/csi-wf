@@ -468,3 +468,19 @@ describe("insertBankTransactionSchema", () => {
     ).toBe(false);
   });
 });
+
+describe("cash fund income bankTransfer", () => {
+  it("accepts a bank withdrawal with no type and no note", () => {
+    expect(insertCashFundIncomeSchema.safeParse({ bankTransfer: true, amount: 20000, date: "2026-09-21" }).success).toBe(true);
+  });
+
+  it("still requires a type when bankTransfer is off", () => {
+    expect(insertCashFundIncomeSchema.safeParse({ amount: 100, date: "2026-09-21" }).success).toBe(false);
+  });
+
+  it("requires a type when turning bankTransfer off on update", () => {
+    expect(updateCashFundIncomeSchema.safeParse({ bankTransfer: false }).success).toBe(false);
+    expect(updateCashFundIncomeSchema.safeParse({ bankTransfer: false, type: "offering" }).success).toBe(true);
+    expect(updateCashFundIncomeSchema.safeParse({ amount: 50 }).success).toBe(true);
+  });
+});

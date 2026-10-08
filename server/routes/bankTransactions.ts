@@ -7,6 +7,10 @@ import { parseId } from "../lib/parseId";
 
 export const bankTransactionsRouter = Router();
 
+// A linked row mirrors a Cash Fund entry -- changing it here would let the
+// two sides drift apart, so it is edited/deleted only from that entry.
+const LINKED_ERROR = "This entry was added from Cash Fund. Edit or delete it there.";
+
 function serialize(row: BankTransaction) {
   return { ...row, amount: fromMoney(row.amount) };
 }
@@ -36,6 +40,11 @@ bankTransactionsRouter.patch(
       res.status(400).json({ error: "Invalid id" });
       return;
     }
+    const existing = await bankTransactionsStorage.getBankTransaction(id);
+    if (existing?.linkedFromCash) {
+      res.status(409).json({ error: LINKED_ERROR });
+      return;
+    }
     const data = insertBankTransactionSchema.partial().parse(req.body);
     if (Object.keys(data).length === 0) {
       res.status(400).json({ error: "No fields to update" });
@@ -56,6 +65,11 @@ bankTransactionsRouter.delete(
     const id = parseId(req.params.id);
     if (id === null) {
       res.status(400).json({ error: "Invalid id" });
+      return;
+    }
+    const existing = await bankTransactionsStorage.getBankTransaction(id);
+    if (existing?.linkedFromCash) {
+      res.status(409).json({ error: LINKED_ERROR });
       return;
     }
     const deleted = await bankTransactionsStorage.deleteBankTransaction(id);

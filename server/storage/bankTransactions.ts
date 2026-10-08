@@ -3,6 +3,11 @@ import { bankTransactions, type BankTransaction, type BankTransactionInput } fro
 import { eq, desc, and, gte, lte } from "drizzle-orm";
 import { toMoney } from "../lib/money";
 
+export async function getBankTransaction(id: number): Promise<BankTransaction | null> {
+  const [row] = await db.select().from(bankTransactions).where(eq(bankTransactions.id, id));
+  return row ?? null;
+}
+
 export async function listBankTransactions(): Promise<BankTransaction[]> {
   return db.select().from(bankTransactions).orderBy(desc(bankTransactions.date));
 }
@@ -45,4 +50,34 @@ export async function hasDepositInRange(from: string, to: string): Promise<boole
     .where(and(eq(bankTransactions.type, "deposit"), gte(bankTransactions.date, from), lte(bankTransactions.date, to)))
     .limit(1);
   return !!row;
+}
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type LinkedBankTransaction = Pick<
+  BankTransaction,
+  "type" | "description" | "amount" | "date" | "receiptPhotoUrl"
+>;
+
+// Creates, updates or removes the Bank Fund twin of a Cash Fund entry so it
+// always mirrors that entry -- pass `twin: null` to unlink. Returns the
+// twin's id (null once unlinked), for the cash row's bankTransactionId.
+export async function syncLinkedBankTransaction(
+  tx: Tx,
+  currentId: number | null,
+  twin: LinkedBankTransaction | null
+): Promise<number | null> {
+  if (!twin) {
+    if (currentId !== null) await tx.delete(bankTransactions).where(eq(bankTransactions.id, currentId));
+    return null;
+  }
+  if (currentId !== null) {
+    await tx.update(bankTransactions).set(twin).where(eq(bankTransactions.id, currentId));
+    return currentId;
+  }
+  const [row] = await tx
+    .insert(bankTransactions)
+    .values({ ...twin, linkedFromCash: true })
+    .returning({ id: bankTransactions.id });
+  return row.id;
 }

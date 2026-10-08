@@ -1,12 +1,14 @@
 import { db } from "../db";
 import { bankTransactions, expenses, settings, cashFundIncome, cashFundExpenses } from "@shared/schema";
 import { sql, eq, isNotNull, and } from "drizzle-orm";
+import { CASH_INCOME_BANK_TYPE } from "@shared/schema";
 import { fromMoney } from "../lib/money";
 
 export type BalanceInputs = {
   bankOpeningBalance: number;
   totalDeposits: number;
   totalWithdrawals: number;
+  totalWithdrawalsToHand: number;
   totalCashExpenseFromHand: number;
   totalEventExpensesPaidFromBank: number;
   totalEventExpensesPaidFromCash: number;
@@ -14,7 +16,9 @@ export type BalanceInputs = {
   totalCashIncome: number;
   totalOffering: number;
   totalDonation: number;
+  totalFromBank: number;
   totalCashExpenses: number;
+  totalToBank: number;
 };
 
 export async function getBalanceInputs(): Promise<BalanceInputs> {
@@ -33,6 +37,15 @@ export async function getBalanceInputs(): Promise<BalanceInputs> {
     .from(bankTransactions)
     .where(eq(bankTransactions.type, "withdrawal"));
   const totalWithdrawals = fromMoney(withdrawalRow.total);
+
+  // Withdrawals logged from the Cash Fund ("Received from bank") land in
+  // the Cash Fund, not Balance in Hand -- counting them here too would
+  // double-count that money.
+  const [withdrawalToHandRow] = await db
+    .select({ total: sql<string>`coalesce(sum(${bankTransactions.amount}), 0)` })
+    .from(bankTransactions)
+    .where(and(eq(bankTransactions.type, "withdrawal"), eq(bankTransactions.linkedFromCash, false)));
+  const totalWithdrawalsToHand = fromMoney(withdrawalToHandRow.total);
 
   const [cashExpenseFromHandRow] = await db
     .select({ total: sql<string>`coalesce(sum(${bankTransactions.amount}), 0)` })
@@ -75,15 +88,28 @@ export async function getBalanceInputs(): Promise<BalanceInputs> {
     .where(eq(cashFundIncome.type, "donation"));
   const totalDonation = fromMoney(donationRow.total);
 
+  const [fromBankRow] = await db
+    .select({ total: sql<string>`coalesce(sum(${cashFundIncome.amount}), 0)` })
+    .from(cashFundIncome)
+    .where(eq(cashFundIncome.type, CASH_INCOME_BANK_TYPE));
+  const totalFromBank = fromMoney(fromBankRow.total);
+
   const [cashExpenseRow] = await db
     .select({ total: sql<string>`coalesce(sum(${cashFundExpenses.amount}), 0)` })
     .from(cashFundExpenses);
   const totalCashExpenses = fromMoney(cashExpenseRow.total);
 
+  const [toBankRow] = await db
+    .select({ total: sql<string>`coalesce(sum(${cashFundExpenses.amount}), 0)` })
+    .from(cashFundExpenses)
+    .where(isNotNull(cashFundExpenses.bankTransactionId));
+  const totalToBank = fromMoney(toBankRow.total);
+
   return {
     bankOpeningBalance,
     totalDeposits,
     totalWithdrawals,
+    totalWithdrawalsToHand,
     totalCashExpenseFromHand,
     totalEventExpensesPaidFromBank,
     totalEventExpensesPaidFromCash,
@@ -91,7 +117,9 @@ export async function getBalanceInputs(): Promise<BalanceInputs> {
     totalCashIncome,
     totalOffering,
     totalDonation,
+    totalFromBank,
     totalCashExpenses,
+    totalToBank,
   };
 }
 

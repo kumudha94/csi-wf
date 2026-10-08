@@ -8,7 +8,7 @@ import { parseId } from "../lib/parseId";
 export const cashFundExpensesRouter = Router();
 
 function serialize(row: CashFundExpense) {
-  return { ...row, amount: fromMoney(row.amount) };
+  return { ...row, amount: fromMoney(row.amount), bankTransfer: row.bankTransactionId !== null };
 }
 
 cashFundExpensesRouter.get(

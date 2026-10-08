@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView, Alert, Platform } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Modal, ScrollView, Alert, Platform, Switch } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -17,6 +17,8 @@ const TYPE_OPTIONS: { value: CashIncomeType; label: string }[] = [
   { value: "donation", label: "Donation" },
 ];
 
+const DEFAULT_WITHDRAWAL_NOTE = "Withdrawal from bank";
+
 export default function CashIncomeForm({ visible, onClose, income }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -24,6 +26,8 @@ export default function CashIncomeForm({ visible, onClose, income }: Props) {
   const isEditing = !!income;
 
   const [type, setType] = useState<CashIncomeType>("offering");
+  // "Received from bank": also records the withdrawal in Bank Fund.
+  const [fromBank, setFromBank] = useState(false);
   const [donorName, setDonorName] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [amount, setAmount] = useState("");
@@ -41,12 +45,13 @@ export default function CashIncomeForm({ visible, onClose, income }: Props) {
   const { data: members = [] } = useQuery({
     queryKey: ["members", ""],
     queryFn: () => apiRequest<Member[]>("/api/members"),
-    enabled: visible && type === "donation",
+    enabled: visible && type === "donation" && !fromBank,
   });
 
   useEffect(() => {
     if (visible) {
-      setType(income?.type || "offering");
+      setFromBank(income?.bankTransfer ?? false);
+      setType(income && income.type !== "bank" ? income.type : "offering");
       setDonorName(income?.donorName || "");
       setAmount(income ? String(income.amount) : "");
       setDate(income?.date || todayString());
@@ -61,15 +66,24 @@ export default function CashIncomeForm({ visible, onClose, income }: Props) {
     return members.filter((m) => m.name.toLowerCase().includes(query)).slice(0, 6);
   }, [members, donorName]);
 
+  const toggleFromBank = (value: boolean) => {
+    setFromBank(value);
+    if (value && !note.trim()) setNote(DEFAULT_WITHDRAWAL_NOTE);
+    if (!value && note === DEFAULT_WITHDRAWAL_NOTE) setNote("");
+  };
+
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = {
-        type,
-        amount: parseFloat(amount),
-        date,
-        donorName: type === "donation" ? donorName.trim() || null : null,
-        note: note.trim() || null,
-      };
+      const payload = fromBank
+        ? { bankTransfer: true, amount: parseFloat(amount), date, note: note.trim() || DEFAULT_WITHDRAWAL_NOTE }
+        : {
+            bankTransfer: false,
+            type,
+            amount: parseFloat(amount),
+            date,
+            donorName: type === "donation" ? donorName.trim() || null : null,
+            note: note.trim() || null,
+          };
       if (isEditing) {
         return apiRequest(`/api/cash-fund-income/${income!.id}`, { method: "PATCH", body: JSON.stringify(payload) });
       }
@@ -79,6 +93,7 @@ export default function CashIncomeForm({ visible, onClose, income }: Props) {
       queryClient.invalidateQueries({ queryKey: ["balance"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["cashFundIncome"] });
+      queryClient.invalidateQueries({ queryKey: ["bankTransactions"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
       onClose();
     },
@@ -86,7 +101,7 @@ export default function CashIncomeForm({ visible, onClose, income }: Props) {
   });
 
   const handleSubmit = () => {
-    if (type === "offering" && !note.trim()) {
+    if (!fromBank && type === "offering" && !note.trim()) {
       Alert.alert("Missing reason", "Enter what this offering was for.");
       return;
     }
@@ -102,60 +117,74 @@ export default function CashIncomeForm({ visible, onClose, income }: Props) {
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
-          <Text style={styles.title}>{isEditing ? "Edit Entry" : "Add Offering / Donation"}</Text>
+          <Text style={styles.title}>{isEditing ? "Edit Entry" : fromBank ? "Add Bank Withdrawal" : "Add Offering / Donation"}</Text>
 
-          <Text style={styles.label}>Type</Text>
-          <View style={styles.typeRow}>
-            {TYPE_OPTIONS.map((opt) => (
-              <TouchableOpacity
-                key={opt.value}
-                style={[styles.typeOption, type === opt.value && styles.typeOptionActive]}
-                onPress={() => setType(opt.value)}
-              >
-                <Text style={[styles.typeOptionText, type === opt.value && styles.typeOptionTextActive]}>{opt.label}</Text>
-              </TouchableOpacity>
-            ))}
+          <View style={styles.toggleRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.toggleTitle}>Received from bank</Text>
+              <Text style={styles.toggleHint}>Also records this withdrawal in Bank Fund</Text>
+            </View>
+            <Switch value={fromBank} onValueChange={toggleFromBank} />
           </View>
 
-          {type === "donation" && (
+          {!fromBank && (
             <>
-              <Text style={styles.label}>Donor name (optional)</Text>
-              <TextInput
-                style={styles.input}
-                value={donorName}
-                onChangeText={(text) => {
-                  setDonorName(text);
-                  setShowSuggestions(true);
-                }}
-                onFocus={() => setShowSuggestions(true)}
-                placeholder="Type a name, or leave blank"
-              />
-              {showSuggestions && donorName.trim().length > 0 && memberMatches.length > 0 && (
-                <View style={styles.suggestionsBox}>
-                  {memberMatches.map((m) => (
-                    <TouchableOpacity
-                      key={m.id}
-                      style={styles.suggestionRow}
-                      onPress={() => {
-                        setDonorName(m.name);
-                        setShowSuggestions(false);
-                      }}
-                    >
-                      <Text style={{ color: colors.textPrimary }}>{m.name}</Text>
-                      <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{m.santhaNumber}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+              <Text style={styles.label}>Type</Text>
+              <View style={styles.typeRow}>
+                {TYPE_OPTIONS.map((opt) => (
+                  <TouchableOpacity
+                    key={opt.value}
+                    style={[styles.typeOption, type === opt.value && styles.typeOptionActive]}
+                    onPress={() => setType(opt.value)}
+                  >
+                    <Text style={[styles.typeOptionText, type === opt.value && styles.typeOptionTextActive]}>{opt.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              {type === "donation" && (
+                <>
+                  <Text style={styles.label}>Donor name (optional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={donorName}
+                    onChangeText={(text) => {
+                      setDonorName(text);
+                      setShowSuggestions(true);
+                    }}
+                    onFocus={() => setShowSuggestions(true)}
+                    placeholder="Type a name, or leave blank"
+                  />
+                  {showSuggestions && donorName.trim().length > 0 && memberMatches.length > 0 && (
+                    <View style={styles.suggestionsBox}>
+                      {memberMatches.map((m) => (
+                        <TouchableOpacity
+                          key={m.id}
+                          style={styles.suggestionRow}
+                          onPress={() => {
+                            setDonorName(m.name);
+                            setShowSuggestions(false);
+                          }}
+                        >
+                          <Text style={{ color: colors.textPrimary }}>{m.name}</Text>
+                          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{m.santhaNumber}</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </>
               )}
             </>
-          )}          
+          )}
 
-          <Text style={styles.label}>{type === "offering" ? "Reason / Description *" : "Note"}</Text>
+          <Text style={styles.label}>{fromBank || type === "offering" ? "Reason / Description *" : "Note"}</Text>
           <TextInput
             style={styles.input}
             value={note}
             onChangeText={setNote}
-            placeholder={type === "offering" ? "What was this offering for?" : "Optional note"}
+            placeholder={
+              fromBank ? "Withdrawal from bank, cheque no..." : type === "offering" ? "What was this offering for?" : "Optional note"
+            }
           />
 
           <Text style={styles.label}>Amount (₹) *</Text>
@@ -194,6 +223,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   label: { fontSize: 13, fontWeight: "600", color: colors.textPrimary, marginBottom: 6, marginTop: 12 },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 12, fontSize: 15, backgroundColor: colors.surface, color: colors.textPrimary, justifyContent: "center" },
   typeRow: { flexDirection: "row", gap: 10 },
+  toggleRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 8, backgroundColor: colors.surface },
+  toggleTitle: { fontSize: 15, fontWeight: "600", color: colors.textPrimary },
+  toggleHint: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   typeOption: { flex: 1, borderWidth: 1, borderColor: colors.border, borderRadius: 8, paddingVertical: 10, alignItems: "center", backgroundColor: colors.surface },
   typeOptionActive: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
   typeOptionText: { color: colors.textSecondary, fontWeight: "600" },

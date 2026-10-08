@@ -103,6 +103,8 @@ export type BankTransaction = {
   amount: number;
   date: string;
   receiptPhotoUrl: string | null;
+  // Added from Cash Fund's "to/from bank" toggle -- edited there, not here.
+  linkedFromCash: boolean;
   createdAt: string;
 };
 
@@ -122,7 +124,9 @@ export type CashIncomeType = "offering" | "donation";
 
 export type CashFundIncome = {
   id: number;
-  type: CashIncomeType;
+  // "bank" = cash received from the bank (bankTransfer on).
+  type: CashIncomeType | "bank";
+  bankTransfer: boolean;
   amount: number;
   date: string;
   donorName: string | null;
@@ -132,6 +136,8 @@ export type CashFundIncome = {
 
 export type CashFundExpense = {
   id: number;
+  // Cash deposited into the bank -- mirrored in Bank Fund.
+  bankTransfer: boolean;
   description: string;
   amount: number;
   date: string;
@@ -153,7 +159,9 @@ export type CashFundBalanceSummary = {
   totalIncome: number;
   totalOffering: number;
   totalDonation: number;
+  totalFromBank: number;
   totalExpenses: number;
+  totalToBank: number;
   balance: number;
 };
 
@@ -178,7 +186,7 @@ export type ReportContributionRow = {
 };
 
 export type ReportCashIncomeRow = {
-  type: CashIncomeType;
+  type: CashIncomeType | "bank";
   amount: number;
   date: string;
   donorName: string | null;
@@ -196,7 +204,9 @@ export type ReportCashFund = {
   totalIncome: number;
   totalOffering: number;
   totalDonation: number;
+  totalFromBank: number;
   totalExpenses: number;
+  totalToBank: number;
   closingBalance: number;
   income: ReportCashIncomeRow[];
   expenses: ReportCashExpenseRow[];

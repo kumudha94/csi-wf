@@ -19,7 +19,7 @@ balanceRouter.get(
     });
     const balanceInHand = computeBalance({
       openingBalance: 0,
-      totalContributions: inputs.totalWithdrawals,
+      totalContributions: inputs.totalWithdrawalsToHand,
       totalPaidExpenses: inputs.totalCashExpenseFromHand + inputs.totalEventExpensesPaidFromBank,
     });
     // Event expenses can also be paid from the Cash Fund (fundSource
@@ -46,10 +46,14 @@ balanceRouter.get(
       },
       cashFund: {
         openingBalance: inputs.cashOpeningBalance,
-        totalIncome: inputs.totalCashIncome,
+        // Income/expenses exclude bank transfers, which are reported on
+        // their own (they move the balance but aren't earning or spending).
+        totalIncome: computeBalance({ openingBalance: 0, totalContributions: inputs.totalOffering + inputs.totalDonation, totalPaidExpenses: 0 }),
         totalOffering: inputs.totalOffering,
         totalDonation: inputs.totalDonation,
-        totalExpenses: inputs.totalCashExpenses,
+        totalFromBank: inputs.totalFromBank,
+        totalExpenses: computeBalance({ openingBalance: 0, totalContributions: inputs.totalCashExpenses, totalPaidExpenses: inputs.totalToBank }),
+        totalToBank: inputs.totalToBank,
         balance: cashBalance,
       },
     });

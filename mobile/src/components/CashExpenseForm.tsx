@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Modal, Alert, Image, Platform } from "react-native";
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Modal, Alert, Image, Platform, Switch } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -13,6 +13,8 @@ import { useTheme } from "../contexts/ThemeContext";
 
 type Props = { visible: boolean; onClose: () => void; expense?: CashFundExpense | null };
 
+const DEFAULT_DEPOSIT_DESCRIPTION = "Deposit to bank";
+
 export default function CashExpenseForm({ visible, onClose, expense }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -20,6 +22,8 @@ export default function CashExpenseForm({ visible, onClose, expense }: Props) {
   const isEditing = !!expense;
 
   const [description, setDescription] = useState("");
+  // "Deposited to bank": also records the deposit in Bank Fund.
+  const [toBank, setToBank] = useState(false);
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayString());
   const [receiptUri, setReceiptUri] = useState<string | null>(null);
@@ -30,6 +34,7 @@ export default function CashExpenseForm({ visible, onClose, expense }: Props) {
   useEffect(() => {
     if (visible) {
       setDescription(expense?.description || "");
+      setToBank(expense?.bankTransfer ?? false);
       setAmount(expense ? String(expense.amount) : "");
       setDate(expense?.date || todayString());
       setReceiptUri(null);
@@ -65,9 +70,21 @@ export default function CashExpenseForm({ visible, onClose, expense }: Props) {
     }
   };
 
+  const toggleToBank = (value: boolean) => {
+    setToBank(value);
+    if (value && !description.trim()) setDescription(DEFAULT_DEPOSIT_DESCRIPTION);
+    if (!value && description === DEFAULT_DEPOSIT_DESCRIPTION) setDescription("");
+  };
+
   const saveMutation = useMutation({
     mutationFn: () => {
-      const payload = { description: description.trim(), amount: parseFloat(amount), date, receiptPhotoUrl: receiptUrl };
+      const payload = {
+        description: description.trim(),
+        amount: parseFloat(amount),
+        date,
+        receiptPhotoUrl: receiptUrl,
+        bankTransfer: toBank,
+      };
       if (isEditing) {
         return apiRequest(`/api/cash-fund-expenses/${expense!.id}`, { method: "PATCH", body: JSON.stringify(payload) });
       }
@@ -77,6 +94,7 @@ export default function CashExpenseForm({ visible, onClose, expense }: Props) {
       queryClient.invalidateQueries({ queryKey: ["balance"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["cashFundExpenses"] });
+      queryClient.invalidateQueries({ queryKey: ["bankTransactions"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
       onClose();
     },
@@ -100,7 +118,15 @@ export default function CashExpenseForm({ visible, onClose, expense }: Props) {
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20 }}>
-          <Text style={styles.title}>{isEditing ? "Edit Expense" : "Add Expense"}</Text>
+          <Text style={styles.title}>{isEditing ? "Edit Expense" : toBank ? "Add Bank Deposit" : "Add Expense"}</Text>
+
+          <View style={styles.toggleRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.toggleTitle}>Deposited to bank</Text>
+              <Text style={styles.toggleHint}>Also records this deposit in Bank Fund</Text>
+            </View>
+            <Switch value={toBank} onValueChange={toggleToBank} />
+          </View>
 
           <Text style={styles.label}>Reason / Description *</Text>
           <TextInput style={styles.input} value={description} onChangeText={setDescription} placeholder="Tea, snacks, auto fare..." />
@@ -152,6 +178,9 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
   title: { fontSize: 20, fontWeight: "700", color: colors.textPrimary, marginBottom: 16 },
   label: { fontSize: 13, fontWeight: "600", color: colors.textPrimary, marginBottom: 6, marginTop: 12 },
+  toggleRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 8, backgroundColor: colors.surface },
+  toggleTitle: { fontSize: 15, fontWeight: "600", color: colors.textPrimary },
+  toggleHint: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 8, padding: 12, fontSize: 15, backgroundColor: colors.surface, color: colors.textPrimary },
   dateRow: { flexDirection: "row", gap: 8, alignItems: "center" },
   calendarButton: {

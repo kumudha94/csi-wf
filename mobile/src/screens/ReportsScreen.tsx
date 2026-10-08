@@ -119,7 +119,9 @@ export default function ReportsScreen() {
           <Row label="Opening balance" value={formatCurrency(report.cashFund.openingBalance)} />
           <Row label="Offering received" value={formatCurrency(report.cashFund.totalOffering)} />
           <Row label="Donations received" value={formatCurrency(report.cashFund.totalDonation)} />
+          <Row label="Received from bank" value={formatCurrency(report.cashFund.totalFromBank)} />
           <Row label="Expenses" value={formatCurrency(report.cashFund.totalExpenses)} />
+          <Row label="Deposited to bank" value={formatCurrency(report.cashFund.totalToBank)} />
           <Row label="Closing balance" value={formatCurrency(report.cashFund.closingBalance)} bold />
         </View>
       ) : null}
@@ -170,7 +172,7 @@ export default function ReportsScreen() {
                 report.cashFund.income.map((i, idx) => (
                   <View key={idx} style={styles.listRow}>
                     <Text style={styles.listRowTitle}>
-                      {i.type === "donation" ? i.donorName || "Donation" : "Offering"}
+                      {i.type === "bank" ? "From bank" : i.type === "donation" ? i.donorName || "Donation" : "Offering"}
                     </Text>
                     <Text style={styles.listRowMeta}>
                       {formatDisplayDate(i.date)} · {formatCurrency(i.amount)}

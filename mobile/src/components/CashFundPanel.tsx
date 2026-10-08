@@ -18,6 +18,16 @@ import FilterSummaryCard from "./FilterSummaryCard";
 
 type Tab = "income" | "expenses";
 
+const INCOME_TYPE_LABELS: Record<CashFundIncome["type"], string> = {
+  offering: "Offering",
+  donation: "Donation",
+  bank: "From bank",
+};
+
+function incomeTitle(i: CashFundIncome): string {
+  return i.note || (i.type === "donation" ? i.donorName || "Donation" : INCOME_TYPE_LABELS[i.type]);
+}
+
 export default function CashFundPanel() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -66,7 +76,7 @@ export default function CashFundPanel() {
     const query = incomeSearch.trim().toLowerCase();
     if (query) {
       list = list.filter((i) => {
-        const title = i.note || (i.type === "donation" ? i.donorName || "Donation" : "Offering");
+        const title = incomeTitle(i);
         return title.toLowerCase().includes(query);
       });
     }
@@ -96,6 +106,7 @@ export default function CashFundPanel() {
     mutationFn: (id: number) => apiRequest(`/api/cash-fund-income/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cashFundIncome"] });
+      queryClient.invalidateQueries({ queryKey: ["bankTransactions"] });
       queryClient.invalidateQueries({ queryKey: ["balance"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
@@ -107,6 +118,7 @@ export default function CashFundPanel() {
     mutationFn: (id: number) => apiRequest(`/api/cash-fund-expenses/${id}`, { method: "DELETE" }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cashFundExpenses"] });
+      queryClient.invalidateQueries({ queryKey: ["bankTransactions"] });
       queryClient.invalidateQueries({ queryKey: ["balance"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["reports"] });
@@ -115,14 +127,17 @@ export default function CashFundPanel() {
   });
 
   const confirmDeleteIncome = (row: CashFundIncome) => {
-    Alert.alert("Delete entry", `Remove this ${row.type} of ${formatCurrency(row.amount)}?`, [
+    const what = row.bankTransfer ? "bank withdrawal" : row.type;
+    const alsoBank = row.bankTransfer ? " It will also be removed from Bank Fund." : "";
+    Alert.alert("Delete entry", `Remove this ${what} of ${formatCurrency(row.amount)}?${alsoBank}`, [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => deleteIncomeMutation.mutate(row.id) },
     ]);
   };
 
   const confirmDeleteExpense = (row: CashFundExpense) => {
-    Alert.alert("Delete expense", `Remove "${row.description}"?`, [
+    const alsoBank = row.bankTransfer ? " It will also be removed from Bank Fund." : "";
+    Alert.alert("Delete expense", `Remove "${row.description}"?${alsoBank}`, [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => deleteExpenseMutation.mutate(row.id) },
     ]);
@@ -189,10 +204,10 @@ export default function CashFundPanel() {
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {item.note || (item.type === "donation" ? item.donorName || "Donation" : "Offering")}
+                      {incomeTitle(item)}
                     </Text>
                     <Text style={styles.cardMeta}>
-                      {item.type === "donation" ? "Donation" : "Offering"}
+                      {INCOME_TYPE_LABELS[item.type]}
                       {item.type === "donation" && item.donorName && item.note ? ` - ${item.donorName}` : ""}
                       {" · "}
                       {formatDisplayDate(item.date)}
@@ -249,7 +264,10 @@ export default function CashFundPanel() {
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{item.description}</Text>
-                    <Text style={styles.cardMeta}>{formatDisplayDate(item.date)}</Text>
+                    <Text style={styles.cardMeta}>
+                      {item.bankTransfer ? "To bank · " : ""}
+                      {formatDisplayDate(item.date)}
+                    </Text>
                   </View>
                   <Text style={styles.cardAmount}>{formatCurrency(item.amount)}</Text>
                 </TouchableOpacity>

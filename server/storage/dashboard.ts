@@ -22,7 +22,7 @@ export async function getDashboardSummary() {
   });
   const balanceInHand = computeBalance({
     openingBalance: 0,
-    totalContributions: balanceInputs.totalWithdrawals,
+    totalContributions: balanceInputs.totalWithdrawalsToHand,
     totalPaidExpenses: balanceInputs.totalCashExpenseFromHand + balanceInputs.totalEventExpensesPaidFromBank,
   });
   const cashBalance = computeBalance({

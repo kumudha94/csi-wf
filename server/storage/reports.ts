@@ -1,6 +1,6 @@
 import { db } from "../db";
-import { contributions, expenses, events, cashFundIncome, cashFundExpenses, bankTransactions } from "@shared/schema";
-import { sql, and, gte, lte, lt, eq } from "drizzle-orm";
+import { contributions, expenses, events, cashFundIncome, cashFundExpenses, bankTransactions, CASH_INCOME_BANK_TYPE } from "@shared/schema";
+import { sql, and, gte, lte, lt, eq, isNotNull } from "drizzle-orm";
 
 export type ReportRange = { from: string; to: string };
 
@@ -114,13 +114,29 @@ export async function getCashReportTotals({ from, to }: ReportRange) {
     .from(cashFundExpenses)
     .where(and(gte(cashFundExpenses.date, from), lte(cashFundExpenses.date, to)));
 
+  const [fromBankRow] = await db
+    .select({ total: sql<string>`coalesce(sum(${cashFundIncome.amount}), 0)` })
+    .from(cashFundIncome)
+    .where(
+      and(gte(cashFundIncome.date, from), lte(cashFundIncome.date, to), eq(cashFundIncome.type, CASH_INCOME_BANK_TYPE))
+    );
+
+  const [toBankRow] = await db
+    .select({ total: sql<string>`coalesce(sum(${cashFundExpenses.amount}), 0)` })
+    .from(cashFundExpenses)
+    .where(
+      and(gte(cashFundExpenses.date, from), lte(cashFundExpenses.date, to), isNotNull(cashFundExpenses.bankTransactionId))
+    );
+
   const totalCashEventExpenses = await getCashSourcedEventExpensesTotal(from, to);
 
   return {
     totalCashIncome: incomeRow.total,
     totalOffering: offeringRow.total,
     totalDonation: donationRow.total,
+    totalFromBank: fromBankRow.total,
     totalCashExpenses: expenseRow.total,
+    totalToBank: toBankRow.total,
     totalCashEventExpenses,
   };
 }
@@ -204,12 +220,20 @@ export async function getCashFundEntriesInRange({ from, to }: ReportRange) {
 // own redesign phase). This is the *correct*, current Bank Fund model, used
 // only by the new bank-fund-only report endpoint.
 
-async function sumBankTransactions(type: "deposit" | "withdrawal" | "cash_expense", range: { before?: string; from?: string; to?: string }) {
+// excludeCashLinked: leave out rows logged from the Cash Fund -- a linked
+// withdrawal goes into the Cash Fund, so it never reaches Balance in Hand.
+async function sumBankTransactions(
+  type: "deposit" | "withdrawal" | "cash_expense",
+  range: { before?: string; from?: string; to?: string },
+  { excludeCashLinked = false } = {}
+) {
   const dateFilter = range.before !== undefined ? lt(bankTransactions.date, range.before) : and(gte(bankTransactions.date, range.from!), lte(bankTransactions.date, range.to!));
   const [row] = await db
     .select({ total: sql<string>`coalesce(sum(${bankTransactions.amount}), 0)` })
     .from(bankTransactions)
-    .where(and(eq(bankTransactions.type, type), dateFilter));
+    .where(
+      and(eq(bankTransactions.type, type), dateFilter, excludeCashLinked ? eq(bankTransactions.linkedFromCash, false) : undefined)
+    );
   return row.total;
 }
 
@@ -226,6 +250,7 @@ export async function getBankFundPriorActivity(before: string) {
   return {
     totalDeposits: await sumBankTransactions("deposit", { before }),
     totalWithdrawals: await sumBankTransactions("withdrawal", { before }),
+    totalWithdrawalsToHand: await sumBankTransactions("withdrawal", { before }, { excludeCashLinked: true }),
     totalCashExpenseFromHand: await sumBankTransactions("cash_expense", { before }),
     totalEventExpensesPaidFromBank: await sumBankSourcedEventExpenses({ before }),
   };
@@ -235,6 +260,7 @@ export async function getBankFundReportTotals({ from, to }: ReportRange) {
   return {
     totalDeposits: await sumBankTransactions("deposit", { from, to }),
     totalWithdrawals: await sumBankTransactions("withdrawal", { from, to }),
+    totalWithdrawalsToHand: await sumBankTransactions("withdrawal", { from, to }, { excludeCashLinked: true }),
     totalCashExpenseFromHand: await sumBankTransactions("cash_expense", { from, to }),
     totalEventExpensesPaidFromBank: await sumBankSourcedEventExpenses({ from, to }),
   };

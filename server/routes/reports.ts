@@ -58,6 +58,8 @@ async function buildReport(from: string, to: string) {
   const totalOffering = fromMoney(cashTotals.totalOffering);
   const totalDonation = fromMoney(cashTotals.totalDonation);
   const totalCashExpenses = fromMoney(cashTotals.totalCashExpenses) + fromMoney(cashTotals.totalCashEventExpenses);
+  const totalFromBank = fromMoney(cashTotals.totalFromBank);
+  const totalToBank = fromMoney(cashTotals.totalToBank);
   const cashClosingBalance = computeBalance({
     openingBalance: cashOpeningBalance,
     totalContributions: totalCashIncome,
@@ -83,10 +85,14 @@ async function buildReport(from: string, to: string) {
     })),
     cashFund: {
       openingBalance: cashOpeningBalance,
-      totalIncome: totalCashIncome,
+      // Bank transfers move the balance but are reported on their own lines,
+      // not as income/expenses.
+      totalIncome: computeBalance({ openingBalance: 0, totalContributions: totalCashIncome, totalPaidExpenses: totalFromBank }),
       totalOffering,
       totalDonation,
-      totalExpenses: totalCashExpenses,
+      totalFromBank,
+      totalExpenses: computeBalance({ openingBalance: 0, totalContributions: totalCashExpenses, totalPaidExpenses: totalToBank }),
+      totalToBank,
       closingBalance: cashClosingBalance,
       income: cashEntries.income,
       expenses: cashEntries.expenses,
@@ -155,13 +161,14 @@ async function buildBankFundReport(from: string, to: string) {
   });
   const openingBalanceInHand = computeBalance({
     openingBalance: 0,
-    totalContributions: fromMoney(prior.totalWithdrawals),
+    totalContributions: fromMoney(prior.totalWithdrawalsToHand),
     totalPaidExpenses: fromMoney(prior.totalCashExpenseFromHand) + fromMoney(prior.totalEventExpensesPaidFromBank),
   });
 
   const totals = await reportsStorage.getBankFundReportTotals({ from, to });
   const totalDeposits = fromMoney(totals.totalDeposits);
   const totalWithdrawals = fromMoney(totals.totalWithdrawals);
+  const totalWithdrawalsToHand = fromMoney(totals.totalWithdrawalsToHand);
   const totalCashExpenseFromHand = fromMoney(totals.totalCashExpenseFromHand);
   const totalEventExpensesPaidFromBank = fromMoney(totals.totalEventExpensesPaidFromBank);
 
@@ -172,7 +179,7 @@ async function buildBankFundReport(from: string, to: string) {
   });
   const closingBalanceInHand = computeBalance({
     openingBalance: openingBalanceInHand,
-    totalContributions: totalWithdrawals,
+    totalContributions: totalWithdrawalsToHand,
     totalPaidExpenses: totalCashExpenseFromHand + totalEventExpensesPaidFromBank,
   });
 
@@ -187,6 +194,7 @@ async function buildBankFundReport(from: string, to: string) {
     totalWithdrawals,
     closingBalance,
     openingBalanceInHand,
+    totalWithdrawalsToHand,
     totalCashExpenseFromHand,
     totalEventExpensesPaidFromBank,
     closingBalanceInHand,

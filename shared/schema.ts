@@ -272,6 +272,12 @@ export const bankTransactions = pgTable("bank_transactions", {
   amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
   date: varchar("date", { length: 10 }).notNull(),
   receiptPhotoUrl: varchar("receipt_photo_url", { length: 500 }),
+  // True when this row is the bank-side twin of a Cash Fund entry logged
+  // with the "from bank"/"to bank" toggle (see cashFundIncome/
+  // cashFundExpenses.bankTransactionId). Edited/deleted only through that
+  // cash entry, and a linked withdrawal goes into the Cash Fund rather than
+  // Balance in Hand.
+  linkedFromCash: boolean("linked_from_cash").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 export type BankTransaction = typeof bankTransactions.$inferSelect;
@@ -288,10 +294,17 @@ export type BankTransactionInput = z.infer<typeof insertBankTransactionSchema>;
 // ---------- cash_fund_income ----------
 export const CASH_INCOME_TYPES = ["offering", "donation"] as const;
 export type CashIncomeType = (typeof CASH_INCOME_TYPES)[number];
+// Stored type of a cash entry received from the bank (bankTransfer on
+// input). Never chosen directly -- kept out of CASH_INCOME_TYPES so the
+// offering/donation totals exclude it automatically.
+export const CASH_INCOME_BANK_TYPE = "bank";
 
 export const cashFundIncome = pgTable("cash_fund_income", {
   id: serial("id").primaryKey(),
   type: varchar("type", { length: 10 }).notNull(),
+  // Set when this entry is cash withdrawn from the bank: points at the
+  // linked bank_transactions withdrawal kept in sync with this row.
+  bankTransactionId: integer("bank_transaction_id").references(() => bankTransactions.id, { onDelete: "set null" }),
   amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
   date: varchar("date", { length: 10 }).notNull(),
   donorName: varchar("donor_name", { length: 150 }),
@@ -301,7 +314,8 @@ export const cashFundIncome = pgTable("cash_fund_income", {
 export type CashFundIncome = typeof cashFundIncome.$inferSelect;
 
 const cashFundIncomeShape = z.object({
-  type: z.enum(CASH_INCOME_TYPES),
+  // Required unless bankTransfer is on (then stored as CASH_INCOME_BANK_TYPE).
+  type: z.enum(CASH_INCOME_TYPES).optional(),
   amount: z.coerce.number().positive("Amount must be greater than 0"),
   date: dateStringSchema,
   // Free text, not a members FK: donors are frequently non-members. Only
@@ -312,18 +326,25 @@ const cashFundIncomeShape = z.object({
   // the refine below) and an optional free-text "Note" for a Donation —
   // same column, label/requirement just depend on `type`.
   note: z.string().nullable().optional(),
+  // "Received from bank": also records a matching Bank Fund withdrawal.
+  bankTransfer: z.boolean().optional(),
 });
 
-export const insertCashFundIncomeSchema = cashFundIncomeShape.refine(
-  (data) => data.type !== "offering" || (!!data.note && data.note.trim().length > 0),
-  { message: "Reason / description is required for an offering", path: ["note"] }
-);
+export const insertCashFundIncomeSchema = cashFundIncomeShape
+  .refine((data) => data.bankTransfer || !!data.type, { message: "Type is required", path: ["type"] })
+  .refine(
+    (data) => data.bankTransfer || data.type !== "offering" || (!!data.note && data.note.trim().length > 0),
+    { message: "Reason / description is required for an offering", path: ["note"] }
+  );
 export type CashFundIncomeInput = z.infer<typeof insertCashFundIncomeSchema>;
 
 // Used for PATCH -- a partial update doesn't re-validate the offering/note
 // cross-field rule, since the resulting merged record isn't known from a
 // partial payload alone.
-export const updateCashFundIncomeSchema = cashFundIncomeShape.partial();
+// Turning bankTransfer off needs a real type to fall back to.
+export const updateCashFundIncomeSchema = cashFundIncomeShape
+  .partial()
+  .refine((data) => data.bankTransfer !== false || !!data.type, { message: "Type is required", path: ["type"] });
 export type CashFundIncomeUpdateInput = z.infer<typeof updateCashFundIncomeSchema>;
 
 // ---------- cash_fund_expenses ----------
@@ -333,6 +354,9 @@ export const cashFundExpenses = pgTable("cash_fund_expenses", {
   amount: numeric("amount", { precision: 10, scale: 2 }).notNull(),
   date: varchar("date", { length: 10 }).notNull(),
   receiptPhotoUrl: varchar("receipt_photo_url", { length: 500 }),
+  // Set when this entry is cash deposited into the bank: points at the
+  // linked bank_transactions deposit kept in sync with this row.
+  bankTransactionId: integer("bank_transaction_id").references(() => bankTransactions.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 export type CashFundExpense = typeof cashFundExpenses.$inferSelect;
@@ -343,6 +367,8 @@ export const insertCashFundExpenseSchema = z.object({
   amount: z.coerce.number().positive("Amount must be greater than 0"),
   date: dateStringSchema,
   receiptPhotoUrl: z.string().url().nullable().optional(),
+  // "Deposited to bank": also records a matching Bank Fund deposit.
+  bankTransfer: z.boolean().optional(),
 });
 export type CashFundExpenseInput = z.infer<typeof insertCashFundExpenseSchema>;
 

@@ -167,10 +167,14 @@ export type ReportPdfData = {
     totalIncome: number;
     totalOffering: number;
     totalDonation: number;
+    totalFromBank: number;
     totalExpenses: number;
+    totalToBank: number;
     closingBalance: number;
+    // type "bank" = cash received from the bank (see CASH_INCOME_BANK_TYPE).
     income: { type: string; amount: string; date: string; donorName: string | null; note: string | null }[];
-    expenses: { description: string; amount: string; date: string }[];
+    // bankTransactionId set = cash deposited into the bank.
+    expenses: { description: string; amount: string; date: string; bankTransactionId?: number | null }[];
   };
 };
 
@@ -231,6 +235,17 @@ export function buildCashLedgerRows(data: ReportPdfData["cashFund"]): LedgerRow[
   const rows: UnbalancedRow[] = [];
 
   data.income.forEach((inc, i) => {
+    if (inc.type === "bank") {
+      rows.push({
+        date: inc.date,
+        description: inc.note || "Withdrawal from bank",
+        credit: fromMoney(inc.amount),
+        debit: 0,
+        status: "From bank",
+        order: i,
+      });
+      return;
+    }
     const label = inc.type === "donation" ? "Donation" : "Offering";
     const who = inc.type === "donation" && inc.donorName ? ` - ${inc.donorName}` : "";
     const noteSuffix = inc.note ? ` (${inc.note})` : "";
@@ -250,7 +265,7 @@ export function buildCashLedgerRows(data: ReportPdfData["cashFund"]): LedgerRow[
       description: e.description,
       credit: 0,
       debit: fromMoney(e.amount),
-      status: "Paid",
+      status: e.bankTransactionId ? "To bank" : "Paid",
       order: data.income.length + i,
     });
   });
@@ -387,7 +402,9 @@ export function generateReportPdf(data: ReportPdfData): Promise<Buffer> {
       { label: "Opening balance", value: money(data.cashFund.openingBalance) },
       { label: "Offering received", value: money(data.cashFund.totalOffering) },
       { label: "Donations received", value: money(data.cashFund.totalDonation) },
+      { label: "Received from bank", value: money(data.cashFund.totalFromBank) },
       { label: "Expenses", value: money(data.cashFund.totalExpenses) },
+      { label: "Deposited to bank", value: money(data.cashFund.totalToBank) },
       { label: "Closing balance", value: money(data.cashFund.closingBalance), emphasis: true },
     ]);
 
@@ -419,7 +436,9 @@ export function generateCashFundReportPdf(data: CashFundReportPdfData): Promise<
       { label: "Opening balance", value: money(data.openingBalance) },
       { label: "Offering received", value: money(data.totalOffering) },
       { label: "Donations received", value: money(data.totalDonation) },
+      { label: "Received from bank", value: money(data.totalFromBank) },
       { label: "Expenses", value: money(data.totalExpenses) },
+      { label: "Deposited to bank", value: money(data.totalToBank) },
       { label: "Closing balance", value: money(data.closingBalance), emphasis: true },
     ]);
 
@@ -440,10 +459,13 @@ export type BankFundReportPdfData = {
   totalWithdrawals: number;
   closingBalance: number;
   openingBalanceInHand: number;
+  // Withdrawals that went into hand -- excludes ones logged from the Cash
+  // Fund, which went into the Cash Fund instead.
+  totalWithdrawalsToHand: number;
   totalCashExpenseFromHand: number;
   totalEventExpensesPaidFromBank: number;
   closingBalanceInHand: number;
-  bankTransactions: { type: string; description: string; amount: string; date: string }[];
+  bankTransactions: { type: string; description: string; amount: string; date: string; linkedFromCash?: boolean }[];
   eventExpenses: { eventName: string | null; description: string; amount: string; date: string }[];
 };
 
@@ -484,7 +506,7 @@ function buildHandLedgerRows(data: BankFundReportPdfData): LedgerRow[] {
   const rows: UnbalancedRow[] = [];
 
   data.bankTransactions
-    .filter((t) => t.type === "withdrawal" || t.type === "cash_expense")
+    .filter((t) => (t.type === "withdrawal" && !t.linkedFromCash) || t.type === "cash_expense")
     .forEach((t, i) => {
       rows.push({
         date: t.date,
@@ -542,7 +564,7 @@ export function generateBankFundReportPdf(data: BankFundReportPdfData): Promise<
     doc.moveDown(1.2);
     drawSummaryCard(doc, "Balance in Hand", [
       { label: "Opening balance", value: money(data.openingBalanceInHand) },
-      { label: "Received from bank", value: money(data.totalWithdrawals) },
+      { label: "Received from bank", value: money(data.totalWithdrawalsToHand) },
       { label: "Spent", value: money(data.totalCashExpenseFromHand + data.totalEventExpensesPaidFromBank) },
       { label: "Closing balance", value: money(data.closingBalanceInHand), emphasis: true },
     ]);

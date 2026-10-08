@@ -161,22 +161,35 @@ export default function BalanceScreen() {
                 <TouchableOpacity
                   style={styles.cardContent}
                   onPress={() => {
+                    if (item.linkedFromCash) {
+                      Alert.alert("Added from Cash Fund", "Edit or delete this entry from the Cash Fund screen.");
+                      return;
+                    }
                     setEditingTransaction(item);
                     setTransactionFormVisible(true);
                   }}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>{item.description}</Text>
-                    <Text style={styles.cardMeta}>{formatDisplayDate(item.date)}</Text>
+                    <Text style={styles.cardMeta}>
+                      {item.linkedFromCash ? "Cash Fund · " : ""}
+                      {formatDisplayDate(item.date)}
+                    </Text>
                   </View>
                   <Text style={styles.cardAmount}>
                     {item.type === "deposit" ? "+" : "-"}
                     {formatCurrency(item.amount)}
                   </Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.deleteButton} onPress={() => confirmDelete(item)}>
-                  <Ionicons name="trash-outline" size={20} color={colors.danger} />
-                </TouchableOpacity>
+                {item.linkedFromCash ? (
+                  <View style={styles.deleteButton}>
+                    <Ionicons name="link-outline" size={20} color={colors.textSecondary} />
+                  </View>
+                ) : (
+                  <TouchableOpacity style={styles.deleteButton} onPress={() => confirmDelete(item)}>
+                    <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                  </TouchableOpacity>
+                )}
               </View>
             )}
             ListEmptyComponent={
