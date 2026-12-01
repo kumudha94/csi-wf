@@ -1,0 +1,19 @@
+# Only the server build context is uploaded for 'gcloud run deploy --source .'
+# Without this file gcloud falls back to .gitignore and uploads mobile/ (~6 GB) on every deploy.
+.gcloudignore
+.git
+.gitignore
+.claude
+.vscode
+node_modules
+dist
+.env
+.env.*
+*.log
+mobile
+docs
+backups
+*.md
+*.apk
+*.aab
+render.yaml

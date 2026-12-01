@@ -2,7 +2,19 @@
 
 Path: `/home/kgd122/personal/CSI-WF/mobile/android`
 
-## Debug APK
+## Standalone install: use Release, not Debug
+
+`assembleDebug` does **not** embed the JS bundle in this project's Gradle
+config (`debuggableVariants` is left at its default `['debug']`, so the
+bundling task is skipped for that variant) — a debug APK installed on a
+device with no Metro server reachable just hangs on the splash screen
+forever (`Unable to load script` in logcat, confirmed 2026-09-09). For
+anyone testing/using the app standalone (including the actual handoff
+build for mom), build **`assembleRelease`** instead — it's signed with the
+same `debug.keystore` (see `app/build.gradle`'s `signingConfigs`, no
+separate release key needed) and does embed the bundle.
+
+## Debug APK (needs a running Metro server — dev-loop only, not for handoff)
 
 ```bash
 cd /home/kgd122/personal/CSI-WF/mobile/android
@@ -15,7 +27,7 @@ Output:
 mobile/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Release APK
+## Release APK (standalone — use this one)
 
 ```bash
 cd /home/kgd122/personal/CSI-WF/mobile/android
